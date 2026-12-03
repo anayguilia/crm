@@ -1655,8 +1655,15 @@ function aplicarRol(){
   $('#btnNueva').classList.toggle('hidden',ROL()==='taller');
   $('#yo').textContent=(YO.nombre||YO.email).split(' ')[0];
 }
+// liga de "recuperar contraseña": entra y pide la nueva
+let RECUPERA=/type=recovery/.test(location.hash);
+SB.auth.onAuthStateChange((ev)=>{if(ev==='PASSWORD_RECOVERY')RECUPERA=true});
 async function iniciar(){
   const {data:{session}}=await SB.auth.getSession();
+  if(RECUPERA&&session){history.replaceState(null,'',location.pathname);RECUPERA=false;
+    const {data:p}=await SB.from('perfiles').select('*').eq('user_id',session.user.id).maybeSingle();
+    if(!p||!p.activo){await SB.auth.signOut();pantallaEntrar('Tu usuario no tiene acceso. Pídeselo a Rodrigo.');return}
+    YO=p;pantallaCambioPw(true);return}
   if(!session){pantallaEntrar();return}
   entrar();
 }
