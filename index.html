@@ -225,6 +225,7 @@ h2.sec{font-size:16px;margin:22px 0 8px}
 .mov{grid-template-columns:40px minmax(0,1fr) auto!important}.mov>:nth-child(4){grid-column:2;justify-self:start}
 h1{font-size:22px}.logo{height:36px}.stack thead{display:none}table{border-radius:10px}.stack tr{display:grid;padding:8px 0;border-bottom:1px solid #e3e3e3}.stack td{border:0;padding:2px 12px}.del{opacity:1}}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
+.pcom{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}.pcom label{display:flex;align-items:center;gap:3px;font-size:14px}.pcom input{padding:6px 8px}
 .login{position:fixed;inset:0;background:#f6f6f4;z-index:80;display:flex;align-items:center;justify-content:center;padding:16px}
 .lbox{background:#fff;border:2px solid var(--ink);border-radius:20px;padding:26px;width:min(400px,100%);display:grid;gap:12px}.lbox input{width:100%}
 .lerr{margin:0;color:var(--warn);font-weight:600;font-size:14px}
@@ -280,7 +281,7 @@ h1{font-size:22px}.logo{height:36px}.stack thead{display:none}table{border-radiu
       <div><h2>Evento</h2><div class="ch" id="pEvento"></div></div>
       <div><h2>Fecha del evento</h2><input type="date" id="pFecha" aria-label="Fecha del evento"></div>
       <div><h2>Lugar</h2><div class="ch" id="pLugar"></div></div>
-      <div><h2>¿Viene de un planner?</h2><input type="text" id="pPlanner" list="dlPlanners" placeholder="Nombre del planner (opcional)" aria-label="Planner"><datalist id="dlPlanners"></datalist></div>
+      <div><h2>¿Viene de un planner?</h2><input type="text" id="pPlanner" list="dlPlanners" placeholder="Nombre del planner (opcional)" aria-label="Planner"><datalist id="dlPlanners"></datalist><div id="pCom"></div></div>
       <hr class="sep">
       <div><h2>2. Agregar una pieza</h2>
         <div class="cats" id="pMetodo"></div>
@@ -402,7 +403,7 @@ const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(
 // versiones del mismo folio (1334, 1334-B) cuentan una sola vez: la más reciente
 function porEvento(l){const m=new Map();for(const q of l){const k=norm(q.nombre)+'|'+(fechaEv(q)||q.id);const o=m.get(k);if(!o||(q.estado==='Aceptada')>(o.estado==='Aceptada')||((q.estado==='Aceptada')===(o.estado==='Aceptada')&&(q.actualizado||0)>(o.actualizado||0)))m.set(k,q)}return [...m.values()]}
 function unicas(l){const m=new Map();for(const q of l){const k=String(q.folio||q.id).split('-')[0]+'|'+String(q.nombre||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();const o=m.get(k);if(!o||(q.actualizado||0)>(o.actualizado||0)||String(q.folio).length>String(o.folio).length&&q.estado==='Aceptada')m.set(k,(o&&o.estado==='Aceptada'&&q.estado!=='Aceptada')?o:q)}return [...m.values()]}
-function pintarAnios(){const ys=[...new Set(quotes.map(anioDe).filter(Boolean))].sort().reverse();$('#anios').innerHTML=[...ys,'Todo'].map(y=>`<button class="chip" data-y="${y}" aria-pressed="${anio===y}">${y}</button>`).join('')}
+function pintarAnios(){const ya=new Date().getFullYear(),ys=[...new Set([...quotes.map(anioDe).filter(Boolean),String(ya),String(ya+1)])].sort().reverse();$('#anios').innerHTML=[...ys,'Todo'].map(y=>`<button class="chip" data-y="${y}" aria-pressed="${anio===y}">${y}</button>`).join('')}
 $('#anios').onclick=e=>{const b=e.target.closest('[data-y]');if(b){anio=b.dataset.y;pintarAnios();pintarLista()}};
 
 function resumenHTML(l){const u=unicas(l),tot=x=>Math.round(x.reduce((s,q)=>s+calc(q).total,0));const c=u.filter(q=>q.estado==='Aceptada'),p=u.filter(q=>q.estado==='Perdida'),a=u.filter(q=>q.estado!=='Aceptada'&&q.estado!=='Perdida');
@@ -453,6 +454,7 @@ $('#tabla').onclick=async e=>{
   const ck=e.target.closest('[data-cerro]'),pd=e.target.closest('[data-perdio]');
   if(ck||pd){e.stopPropagation();if(!canWrite)return;const q=quotes.find(x=>x.id===(ck||pd).dataset.cerro||x.id===(ck||pd).dataset.perdio);if(!q)return;
     if(pd){await noSeDio(q,pd.closest('tr'),8);return}
+    ANTES={id:q.id,estado:q.estado,cerradaEl:q.cerradaEl};
     q.estado=pd?'Perdida':(q.estado==='Aceptada'?'Enviada':'Aceptada');try{await guardarQ(q)}catch(_){}if(q.estado==='Aceptada'&&!q.cerradaEl){q.cerradaEl=isoHoy();try{await guardarQ(q)}catch(_){}}pintarLista();if(q.estado==='Aceptada'&&!pagosDe(q).length){abrirPago(q.id,'cerrar');return}toast(q.estado==='Aceptada'?`${q.nombre}: cerrada`:pd?`${q.nombre}: no se dio`:`${q.nombre}: ya no está cerrada`);return}
   const c=e.target.closest('tr[data-cli]');if(c){location.hash='cli-'+encodeURIComponent(c.dataset.cli);scrollTo(0,0);return}
   const r=e.target.closest('tr[data-id]');if(r)location.hash='c-'+r.dataset.id};
@@ -499,14 +501,15 @@ async function guardarYa(){clearTimeout(saveT);if(!saveT||!cur)return;saveT=null
 addEventListener('pagehide',()=>{guardarYa()});document.addEventListener('visibilitychange',()=>{if(document.hidden)guardarYa()});
 document.querySelectorAll('#hoja [data-k]').forEach(i=>i.addEventListener('input',()=>{cur[i.dataset.k]=i.value;guardar()}));
 document.querySelectorAll('#hoja [data-c]').forEach(i=>i.addEventListener('input',()=>{conf[i.dataset.c]=i.value;clearTimeout(confT);confT=setTimeout(()=>guardarConf().catch(()=>{}),600)}));
-$('#fEstado').onchange=e=>{cur.estado=e.target.value;if(cur.estado==='Aceptada'&&!cur.cerradaEl)cur.cerradaEl=isoHoy();guardar();pintarPagos();if(cur.estado==='Aceptada'&&!pagosDe(cur).length)abrirPago(cur.id,'cerrar')};
+$('#fEstado').onchange=e=>{ANTES={id:cur.id,estado:cur.estadoPrev||'Enviada',cerradaEl:cur.cerradaEl};cur.estado=e.target.value;if(cur.estado==='Aceptada'&&!cur.cerradaEl)cur.cerradaEl=isoHoy();guardar();pintarPagos();if(cur.estado==='Aceptada'&&!pagosDe(cur).length)abrirPago(cur.id,'cerrar')};
 $('#fIva').onchange=e=>{cur.iva=e.target.value;totales();guardar()};
 $('#fAnt').oninput=e=>{cur.anticipoPct=e.target.value;totales();guardar()};
 
 const subTxt=c=>+c.precio?mxn(+c.precio*(c.cant===''||c.cant==null?1:+c.cant)):(c.desc&&!/^\s*-?\s*(flete|montaje|viáticos|viaticos)/i.test(c.desc)?'<span class="falta">Falta precio</span>':'');
 function pintarRows(){
   const c=cur.conceptos||(cur.conceptos=[]);
-  $('#rows').innerHTML=c.map((x,i)=>`<div class="row" data-i="${i}">
+  let fiL=c.findIndex(x=>x.auto||LOG_RE.test(x.desc||''));if(fiL<0)fiL=c.length;const BTN_ADD=`<button class="add" id="btnAdd">+ Renglón</button>`;
+  $('#rows').innerHTML=c.map((x,i)=>`${i===fiL?BTN_ADD:''}<div class="row" data-i="${i}">
     <button class="del" data-del="${i}" aria-label="Quitar renglón" title="Quitar renglón">×</button>
     <textarea data-f="desc" rows="1" aria-label="Descripción" placeholder="Descripción">${esc(x.desc)}</textarea>
     <input data-f="precio" inputmode="decimal" aria-label="Precio" placeholder="—" value="${esc(x.precio===''||x.precio==null?'':mxn(x.precio))}">
@@ -514,7 +517,7 @@ function pintarRows(){
     <div class="sub">${subTxt(x)}</div>
     ${x.foto?`<div class="foto"><img data-foto="${esc(x.foto)}" alt="Foto del renglón"><button class="ghost" data-quitafoto="${i}">Quitar foto</button></div>`
       :`<label class="dropfoto" title="Arrastra aquí una foto o toca para elegirla">+ Foto<input type="file" accept="image/*" hidden data-fotoin="${i}"></label>`}</div>`).join('')
-   +`<button class="add" id="btnAdd">+ Renglón</button>
+   +`${fiL>=c.length?BTN_ADD:''}
     <textarea class="nota" data-nota rows="3" aria-label="Nota" style="width:calc(763/1639*100%)">${esc(cur.noIncluye)}</textarea>`;
   document.querySelectorAll('#rows textarea').forEach(alto);
   document.querySelectorAll('#rows img[data-foto]').forEach(async im=>{const u=await fotoURL(im.dataset.foto);if(u)im.src=u;else im.closest('.foto').remove()});
@@ -543,14 +546,14 @@ $('#rows').addEventListener('input',e=>{
 $('#rows').addEventListener('focusin',e=>{if(e.target.dataset.f==='precio'){const c=cur.conceptos[+e.target.closest('.row').dataset.i];e.target.value=c.precio===''||c.precio==null?'':c.precio}});
 $('#rows').addEventListener('focusout',e=>{if(e.target.dataset.f==='precio'){const c=cur.conceptos[+e.target.closest('.row').dataset.i];e.target.value=c.precio===''||c.precio==null?'':mxn(c.precio)}});
 $('#rows').addEventListener('click',e=>{
-  if(e.target.id==='btnAdd'){cur.conceptos.push({desc:'',precio:'',cant:1});pintarRows();guardar();const t=[...document.querySelectorAll('#rows .row textarea')].pop();t&&t.focus();return}
+  if(e.target.id==='btnAdd'){const cs=cur.conceptos;let fi=cs.findIndex(x=>x.auto||LOG_RE.test(x.desc||''));if(fi<0)fi=cs.length;cs.splice(fi,0,{desc:'',precio:'',cant:1});pintarRows();guardar();const t=document.querySelectorAll('#rows .row textarea')[fi];t&&t.focus();return}
   const qf=e.target.closest('[data-quitafoto]');if(qf){delete cur.conceptos[+qf.dataset.quitafoto].foto;pintarRows();guardar();return}
   const d=e.target.closest('[data-del]');if(d){cur.conceptos.splice(+d.dataset.del,1);pintarRows();totales();guardar()}
 });
 $('#rows').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&e.target.dataset.f==='desc'){e.preventDefault();const i=+e.target.closest('.row').dataset.i;cur.conceptos.splice(i+1,0,{desc:'',precio:'',cant:1});pintarRows();guardar();document.querySelectorAll('#rows .row textarea')[i+1].focus()}});
 function pintarFijo(){const b=$('#pFijo');if(cur&&cur.totalFijo!==''&&cur.totalFijo!=null){b.innerHTML=`Total puesto a mano: <b>${esc(mxn(cur.totalFijo))}</b>. Los precios de los renglones no se suman. <button class="ghost" id="pFijoX" style="min-height:32px;font-size:13px;text-decoration:underline">Sumar los renglones</button>`;b.classList.remove('hidden')}else b.classList.add('hidden')}
 $('#pFijo').onclick=e=>{if(e.target.id==='pFijoX'){cur.totalFijo='';totales();guardar()}};
-function totales(){fleteAuto();pintarFijo();pintarPagos();const t=calc(cur),s=suf(cur);$('#oTotal').textContent=mxn(t.total)+s;$('#oAnticipo').textContent=mxn(t.ant)+s;$('#oRestante').textContent=mxn(t.rest)+s}
+function totales(){fleteAuto();pintarFijo();pintarPagos();if(typeof pintarCom==='function')pintarCom();const t=calc(cur),s=suf(cur);$('#oTotal').textContent=mxn(t.total)+s;$('#oAnticipo').textContent=mxn(t.ant)+s;$('#oRestante').textContent=mxn(t.rest)+s}
 
 
 /* ---------- cotizar con clics (reglas del Manual de Cotización) ---------- */
@@ -609,7 +612,7 @@ function armar(){
 }
 function pintarPanel(){
   $('#pNombre').value=cur.nombre||'';$('#pPlanner').value=cur.planner||'';
-  $('#dlPlanners').innerHTML=Object.keys(conf.planners||{}).map(n=>`<option value="${esc(n)}">`).join('');
+  $('#dlPlanners').innerHTML=[...new Set([...Object.keys(conf.planners||{}),...quotes.map(q=>q.planner).filter(Boolean)])].map(n=>`<option value="${esc(n)}">`).join('');pintarCom();
   $('#pEvento').innerHTML=EVENTOS.map(e=>`<button data-v="${esc(e)}" aria-pressed="${cur.evento===e}">${esc(e)}</button>`).join('');
   $('#pLugar').innerHTML=lugares().map(l=>`<button data-v="${esc(l)}" aria-pressed="${cur.lugar===l}">${esc(l)}</button>`).join('')+`<button data-otro>Otro…</button>`;
   const m=/^(\d{1,2}) de (\w+),? (\d{4})$/.exec(cur.fechaEvento||'');const mi=m?MESES.indexOf(m[2]):-1;
@@ -664,7 +667,28 @@ $('#pNombre').oninput=e=>setCampo('nombre',e.target.value);
 $('#pEvento').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;setCampo('evento',b.dataset.v);pintarPanel()};
 $('#pLugar').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.otro!=null){const i=$('#hoja [data-k=lugar]');i.focus();i.select();return}setCampo('lugar',b.dataset.v);pintarPanel()};
 $('#pFecha').onchange=e=>{const v=e.target.value;if(!v)return;const [y,m,d]=v.split('-');setCampo('fechaEvento',`${+d} de ${MESES[+m-1]} ${y}`)};
-$('#pPlanner').oninput=e=>{cur.planner=e.target.value;guardar()};
+$('#pPlanner').oninput=e=>{cur.planner=e.target.value;const d=(conf.planners||{})[cur.planner.trim()];if(cur.comPct==null&&typeof d==='number'&&d>0&&d<=100)cur.comPct=d;pintarCom();guardar()};
+/* comisión del planner: % del total antes de IVA, o un monto fijo; al pagarla se vuelve un gasto */
+const comBase=q=>{const t=calc(q);return t.total-t.iva};
+function comision(q){if(!q.planner)return 0;if(+q.comMonto>0)return +q.comMonto;return +q.comPct>0?Math.round(comBase(q)*q.comPct/100):0}
+const comPago=q=>(typeof gastos!=='undefined'?gastos:[]).find(g=>g.ref==='com:'+q.id);
+function pintarCom(){const d=$('#pCom');if(!d||!cur)return;if(!(cur.planner||'').trim()){d.innerHTML='';return}
+  const m=comision(cur),pg=comPago(cur);
+  d.innerHTML=`<div class="pcom"><span class="lb">Comisión</span>
+    <label><input type="text" inputmode="decimal" id="comPct" value="${esc(cur.comPct??'')}" placeholder="0" style="width:52px">%</label>
+    <span class="status">o</span><label>$<input type="text" inputmode="decimal" id="comMonto" value="${esc(+cur.comMonto>0?mxn(cur.comMonto):'')}" placeholder="monto fijo" style="width:110px"></label>
+    <b>${m?esc(mxn(m)):''}</b></div>
+    ${m?(pg?`<p class="status" style="margin:4px 0 0;color:#1f7a4d">Pagada el ${esc(cortaF(pg.fecha))} (${esc(pg.metodo)}) · <button class="ghost reci" data-comdes>Deshacer</button></p>`
+      :`<p style="margin:4px 0 0;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="status">Por pagar a ${esc(cur.planner)}</span><button class="ghost reci" data-compagar="Cuenta">Pagué por cuenta</button><button class="ghost reci" data-compagar="Efectivo">Pagué en efectivo</button></p>`):''}`}
+function pagarCom(q,metodo){const m=comision(q);if(!m)return;gastoAuto('com:'+q.id,{fecha:isoHoy(),monto:m,metodo,cat:'Comisión planner',concepto:'Comisión '+q.planner,qid:q.id})}
+document.addEventListener('input',e=>{if(!cur||!e.target.closest('#pCom'))return;
+  if(e.target.id==='comPct'){const v=parseFloat(e.target.value);cur.comPct=isNaN(v)?null:v;if(cur.comPct!=null){cur.comMonto=null;$('#comMonto').value='';conf.planners=conf.planners||{};conf.planners[cur.planner.trim()]=cur.comPct;LS.set('conf',conf)}}
+  if(e.target.id==='comMonto'){const v=pesos(e.target.value);cur.comMonto=v||null;if(v){cur.comPct=null;$('#comPct').value=''}}
+  const b=$('#pCom b');if(b)b.textContent=comision(cur)?mxn(comision(cur)):'';guardar()});
+document.addEventListener('change',e=>{if(cur&&e.target.closest('#pCom'))pintarCom()});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-compagar],[data-comdes],[data-compagarq]');if(!b)return;e.stopPropagation();
+  if(b.dataset.compagarq){const [id,met]=b.dataset.compagarq.split('|'),q=quotes.find(x=>x.id===id);if(q){pagarCom(q,met);toast('Comisión pagada: se anotó como gasto');pintarDinero()}return}
+  if(!cur)return;if(b.dataset.compagar){pagarCom(cur,b.dataset.compagar);toast('Comisión pagada: se anotó como gasto en Finanzas')}else{gastoAuto('com:'+cur.id,null);toast('Listo, ya no aparece como pagada')}pintarCom();pintarPagos()},true);
 $('#pMetodo').onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;catK=catK===b.dataset.m?null:b.dataset.m;opt=null;F={};$('#pMetodo').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.m===catK));pintarForm()};
 $('#pForm').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const c=CAT.find(x=>x.k===catK);
@@ -789,7 +813,7 @@ function pintarInicio(){
   const cerr=U.filter(q=>q.estado==='Aceptada'),yaCerro=new Set(cerr.map(q=>norm(q.nombre)+'|'+fechaEv(q))),alterna=q=>q.estado!=='Aceptada'&&yaCerro.has(norm(q.nombre)+'|'+fechaEv(q));
   // 1. HOY TE TOCA
   const tareas=[];
-  for(const q of cerr){const c=cobro(q),f=fechaEv(q);if(c.falta<=1||!f||f<masDias(hoy,-30))continue;const venc=c.hitos.find(h=>!h.ok&&h.vencido),dias=dEnt(hoy,f);
+  for(const q of cerr.filter(cuentaCobro)){const c=cobro(q),f=fechaEv(q);if(c.falta<=1||!f||f<masDias(hoy,-30))continue;const venc=c.hitos.find(h=>!h.ok&&h.vencido),dias=dEnt(hoy,f);
     if(!venc&&dias>21&&c.ab>0)continue;
     const urg=(f>=hoy&&dias<=14?0:1)+(venc?0:1);
     const txt=c.ab===0?`cerró y <b>no hay ningún pago registrado</b>`:f>=hoy?`monta ${cuando(f)} y te debe <b>${esc(mxn(Math.round(c.falta)))}</b>`:`ya montó y te debe <b>${esc(mxn(Math.round(c.falta)))}</b>`;
@@ -816,7 +840,7 @@ function pintarInicio(){
   // 3. DINERO PRÓXIMAS 4 SEMANAS
   const lun=lunesDe(hoy),sems=[0,1,2,3].map(i=>masDias(lun,i*7));
   const entra=sems.map(()=>0),det=sems.map(()=>[]);
-  for(const q of cerr)for(const p of partesPago(q)){if(p.falta<=1)continue;const fe=p.f||fechaEv(q);if(!fe)continue;let i=sems.findIndex(s=>fe>=s&&fe<=masDias(s,6));if(fe<lun)i=0;if(i<0)continue;entra[i]+=p.falta;det[i].push(q.nombre)}
+  for(const q of cerr.filter(cuentaCobro))for(const p of partesPago(q)){if(p.falta<=1)continue;const fe=p.f||fechaEv(q);if(!fe)continue;let i=sems.findIndex(s=>fe>=s&&fe<=masDias(s,6));if(fe<lun)i=0;if(i<0)continue;entra[i]+=p.falta;det[i].push(q.nombre)}
   const hace8=masDias(lun,-56),gasNorm=gastos.filter(g=>!g.ref&&g.fecha>=hace8&&g.fecha<lun).reduce((s,g)=>s+(+g.monto||0),0)/8;
   const nomBase=activosSem(lun).reduce((s,p)=>s+pesos(p.sueldo),0);
   const sale=sems.map((s,i)=>(i===0?nominaSemana(s)-activosSem(s).filter(p=>filaNom(p,s).pago).reduce((a,p)=>a+filaNom(p,s).total,0):activosSem(s).reduce((a,p)=>a+pesos(p.sueldo),0))+(i===0?0:gasNorm));
@@ -856,6 +880,7 @@ const iniClick=async e=>{
   const ck=e.target.closest('[data-cerro]'),pd=e.target.closest('[data-perdio]');
   if(ck||pd){if(!canWrite)return;const id=(ck||pd).dataset.cerro||(ck||pd).dataset.perdio,q=quotes.find(x=>x.id===id);if(!q)return;
     if(pd){await noSeDio(q,pd.closest('.ini-row'));return}
+    ANTES={id:q.id,estado:q.estado,cerradaEl:q.cerradaEl};
     q.estado=pd?'Perdida':'Aceptada';if(!pd&&!q.cerradaEl)q.cerradaEl=isoHoy();try{await guardarQ(q)}catch(_){}pintarLista();if(!pd&&!pagosDe(q).length){abrirPago(q.id,'cerrar');return}toast(`${q.nombre}: ${pd?'no se dio':'cerrada'}`);return}
   const c=e.target.closest('[data-cli],[data-buscar]');if(c){$('#buscar').value=c.dataset.cli||c.dataset.buscar;irA('cotizaciones');return}
   const r=e.target.closest('[data-abrir]');if(r)location.hash='c-'+r.dataset.abrir};
@@ -940,6 +965,7 @@ document.addEventListener('click',e=>{
 /* ---------- registrar pago: ventana que se abre desde la lista, el inicio, la ficha o la cotización ---------- */
 let PM=null;
 const qPorId=id=>cur&&cur.id===id?cur:quotes.find(x=>x.id===id);
+let ANTES=null;
 function abrirPago(id,modo,pid){const q=qPorId(id);if(!q)return;GM=null;const e=pid&&pagosDe(q).find(x=>x.id===pid);PM=e?{id,modo:'editar',pid,metodo:e.metodo,iva:!!e.iva,monto:String(e.monto),fecha:e.fecha,nota:e.nota||''}:{id,modo:modo||'',metodo:'Cuenta',iva:q.iva==='mas',monto:'',fecha:isoHoy(),nota:''};pintarModal();$('#mPago').classList.remove('hidden');setTimeout(()=>{const i=$('#mMonto');i&&i.focus()},50)}
 function cerrarModal(){PM=null;GM=null;VC=null;$('#mPago').classList.add('hidden')}
 function faltanTxt(f){if(!f)return 'sin fecha de evento';const d=Math.round((new Date(f+'T12:00')-new Date(isoHoy()+'T12:00'))/864e5);if(d<0)return 'ya pasó';if(d===0)return 'es hoy';if(d<60)return `faltan ${d} días`;return `faltan ${Math.round(d/30)} meses`}
@@ -957,6 +983,7 @@ function pintarModal(){
    ${conIva?`<label class="ck"><input type="checkbox" id="mIva" ${PM.iva?'checked':''}> El pago trae IVA (factura)</label>`:''}
    <input type="text" id="mNota" class="bus" placeholder="Nota (opcional): ej. anticipo para separar fecha" value="${esc(PM.nota)}">
    <div class="mbtn"><button class="dark" data-mok>${ed?'Guardar cambios':'Registrar pago'}</button><button class="ghost" data-mno>${PM.modo==='cerrar'?'Todavía no me paga':'Cancelar'}</button></div>
+   ${PM.modo==='cerrar'?`<button class="ghost borrarx" data-mdeshacer>Me equivoqué, no está cerrada</button>`:''}
    ${ed?`<button class="ghost borrarx" data-mborrar>Eliminar este pago</button>`:''}
    ${!ed&&pagosDe(q).length?`<div class="plist" style="margin-top:4px"><p class="lb" style="margin:0;font-size:12px;color:var(--mute)">Pagos anteriores</p>${pagosDe(q).map(p=>`<div><span>${esc(cortaF(p.fecha)+' '+p.fecha.slice(0,4))} · ${esc(p.metodo)}</span><b>${esc(mxn(p.monto))}</b><button class="ghost reci" data-meditar="${esc(p.id)}">Corregir</button></div>`).join('')}</div>`:''}`;
 }
@@ -968,6 +995,9 @@ $('#mPago').addEventListener('click',async e=>{
   if(b.dataset.mmet){PM.metodo=b.dataset.mmet;PM.iva=PM.metodo==='Cuenta'&&qPorId(PM.id).iva==='mas';pintarModal();return}
   if(b.dataset.mno!=null){if(PM.modo==='cerrar')toast('Cerrada. Cuando te pague, toca $ para registrarlo.');cerrarModal();return}
   if(b.dataset.meditar){abrirPago(PM.id,'',b.dataset.meditar);return}
+  if(b.dataset.mdeshacer!=null){const q=qPorId(PM.id);const a=ANTES&&ANTES.id===q.id?ANTES:{estado:'Enviada',cerradaEl:undefined};
+    q.estado=a.estado&&a.estado!=='Aceptada'?a.estado:'Enviada';if(a.cerradaEl)q.cerradaEl=a.cerradaEl;else delete q.cerradaEl;ANTES=null;
+    if(cur&&cur.id===q.id)guardar();else{try{await guardarQ(q)}catch(_){}}cerrarModal();refrescar();if(!cur&&typeof pintarInicio==='function'&&location.hash==='#inicio')pintarInicio();toast(`${q.nombre}: regresó como estaba`);return}
   if(b.dataset.mborrar!=null){if(!b.dataset.ok){b.dataset.ok=1;b.textContent='¿Seguro? Toca otra vez para eliminarlo';return}
     const q=qPorId(PM.id);q.pagos=pagosDe(q).filter(x=>x.id!==PM.pid);if(cur&&cur.id===q.id)guardar();else{try{await guardarQ(q)}catch(_){}}cerrarModal();refrescar();toast('Pago eliminado');return}
   if(b.dataset.mok!=null&&PM.modo==='editar'){const m=pesos($('#mMonto').value);if(!m){toast('Escribe el monto');$('#mMonto').focus();return}
@@ -993,9 +1023,12 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-pago]');if
 // gasto: {id, fecha, monto, metodo:'Cuenta'|'Efectivo', cat, concepto, qid (evento, opcional), ref (si lo creó la nómina o un préstamo)}
 let gastos=LS.get('gastos',[]),saldoIni=LS.get('saldoIni',{Cuenta:0,Efectivo:0,fecha:''});
 const gGas=()=>LS.set('gastos',gastos);
-const CATS=['Material','Impresión y vinil','Mano de obra externa','Fletes y gasolina','Renta de equipo','Herramienta','Comida y viáticos','Renta del taller','Servicios','Nómina','Préstamo a empleado','Otro'];
+const CATS=['Material','Impresión y vinil','Mano de obra externa','Fletes y gasolina','Renta de equipo','Herramienta','Comida y viáticos','Renta del taller','Servicios','Nómina','Préstamo a empleado','Comisión planner','Otro'];
 function gastoAuto(ref,datos){gastos=gastos.filter(g=>g.ref!==ref);if(datos)gastos.push({id:'g'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),ref,...datos});gGas()}
 const gastosDeQ=id=>gastos.filter(g=>g.qid===id);
+// lo de antes de esta fecha se da por cobrado (se cambia en Finanzas)
+const cobrarDesde=()=>conf.cobrarDesde||'2026-10-15';
+function cuentaCobro(q){const f=fechaEv(q)||fechaDe(q);return !f||f>=cobrarDesde()}
 function movimientos(){const m=[];
   for(const q of quotes)for(const p of pagosDe(q))m.push({t:'in',fecha:p.fecha,monto:+p.monto||0,metodo:p.metodo,pid:p.id,txt:q.nombre||'Cliente',sub:`Pago · ${q.evento||'evento'} · folio ${q.folio}${p.nota?' · '+p.nota:''}`,qid:q.id});
   for(const x of prestamos)for(const a of (x.abonos||[]))if(!a.sem)m.push({t:'in',fecha:a.fecha,monto:+a.monto||0,metodo:'Efectivo',txt:'Abono de préstamo',sub:`Préstamos · ${nombreCorto((equipo.find(p=>p.id===x.pid)||{}).nombre||'')}`});
@@ -1006,9 +1039,10 @@ let periodo='mes',movFil='todo',GM=null,verIni=false;
 function pintarDinero(){
   const hoy=isoHoy(),desde=periodo==='mes'?hoy.slice(0,7)+'-01':periodo==='anio'?hoy.slice(0,4)+'-01-01':'0000';
   const mv=movimientos(),per=mv.filter(x=>x.fecha>=desde),ent=per.filter(x=>x.t==='in').reduce((s,x)=>s+x.monto,0),sal=per.filter(x=>x.t==='out').reduce((s,x)=>s+x.monto,0);
-  const deben=unicas(quotes).filter(q=>q.estado==='Aceptada').map(q=>({q,c:cobro(q),f:fechaEv(q)})).filter(x=>x.c.falta>1&&(x.c.ab>0||!x.f||x.f>=masDias(hoy,-60)))
+  const deben=unicas(quotes).filter(q=>q.estado==='Aceptada'&&cuentaCobro(q)).map(q=>({q,c:cobro(q),f:fechaEv(q)})).filter(x=>x.c.falta>1&&(x.c.ab>0||!x.f||x.f>=masDias(hoy,-60)))
     .sort((a,b)=>(a.c.prox?.f||a.f||'9').localeCompare(b.c.prox?.f||b.f||'9'));
   const venc=deben.filter(x=>x.c.prox&&x.c.prox.vencido);
+  const comis=unicas(quotes).filter(q=>q.estado==='Aceptada'&&cuentaCobro(q)&&comision(q)>0&&!comPago(q)).map(q=>({q,m:comision(q),f:fechaEv(q)})).sort((a,b)=>(a.f||'9').localeCompare(b.f||'9'));
   const porCat={};per.filter(x=>x.t==='out').forEach(x=>{const k=x.sub.split(' · ')[0];porCat[k]=(porCat[k]||0)+x.monto});const cats=Object.entries(porCat).sort((a,b)=>b[1]-a[1]),maxC=cats.length?cats[0][1]:1;
   const lista=per.filter(x=>movFil==='todo'||x.t===movFil);
   // eventos con dinero: cobrado contra gastado
@@ -1033,9 +1067,12 @@ function pintarDinero(){
      ${cats.length?cats.map(([k,v])=>`<div class="catb"><span>${esc(k)}</span><span class="bb"><span style="width:${(v/maxC*100).toFixed(0)}%"></span></span><b>${esc(mxn(v))}</b></div>`).join(''):'<p class="status">Aún no hay gastos en este periodo.</p>'}
      ${evs.length?`<h2 class="sec">Lo que deja cada evento</h2>${evs.map(({q,c,g,f})=>`<div class="ini-row" data-id="${esc(q.id)}"><div><b>${esc(q.nombre)}</b><br><small>${f?esc(cortaF(f)+' '+f.slice(0,4)):'sin fecha'} · cobrado ${esc(mxn(c.ab))} · gastos ${esc(mxn(g))}</small></div><b class="num" style="color:${c.ab-g>=0?'#1f7a4d':'#a5361b'}">${esc(mxn(c.ab-g))}</b></div>`).join('')}`:''}
    </div></div>
-   <h2 class="sec">Por cobrar</h2>
+   ${comis.length?`<h2 class="sec">Comisiones de planners por pagar · ${esc(mxn(comis.reduce((s,x)=>s+x.m,0)))}</h2><table class="stack"><thead><tr><th>Planner</th><th>Cliente</th><th>Evento</th><th class="num">Comisión</th><th></th></tr></thead><tbody>${comis.map(({q,m,f})=>`<tr data-id="${esc(q.id)}"><td><b>${esc(q.planner)}</b></td><td>${esc(q.nombre)}<br><small style="color:var(--mute)">Folio ${esc(q.folio)}</small></td><td>${f?esc(cortaF(f)+' '+f.slice(0,4)):esc(q.fechaEvento||'')}</td><td class="num">${esc(mxn(m))}</td><td class="num" style="white-space:nowrap"><button class="ghost reci" data-compagarq="${esc(q.id)}|Cuenta">Pagué por cuenta</button> <button class="ghost reci" data-compagarq="${esc(q.id)}|Efectivo">En efectivo</button></td></tr>`).join('')}</tbody></table>`:''}
+   <div style="display:flex;justify-content:space-between;align-items:end;gap:10px;flex-wrap:wrap"><h2 class="sec">Por cobrar</h2>
+     <label class="lbl" style="font-size:13px">Cobrar eventos desde<input type="date" id="cobDesde" value="${esc(cobrarDesde())}" style="width:auto"></label></div>
    ${deben.length?`<table class="stack"><thead><tr><th>Cliente</th><th>Evento</th><th class="num">Total</th><th class="num">Pagado</th><th class="num">Falta</th><th>Próximo pago</th><th></th></tr></thead><tbody>${deben.map(({q,c,f})=>`<tr data-id="${esc(q.id)}"><td><b>${esc(q.nombre)}</b><br><small style="color:var(--mute)">Folio ${esc(q.folio)}</small></td><td>${f?esc(cortaF(f)+' '+f.slice(0,4)):esc(q.fechaEvento||'')}</td><td class="num">${esc(mxn(c.t))}</td><td class="num" style="color:#1f7a4d">${esc(mxn(c.ab))}</td><td class="num"><b>${esc(mxn(c.falta))}</b></td><td>${proxTxt(c)}</td><td class="num"><button class="cerro pagob" data-pago="${esc(q.id)}" title="Registrar pago">$</button></td></tr>`).join('')}</tbody></table>`:'<div class="empty">Nadie debe nada de lo cerrado.</div>'}`;
 }
+$('#vDinero').addEventListener('change',e=>{if(e.target.id==='cobDesde'&&e.target.value){conf.cobrarDesde=e.target.value;LS.set('conf',conf);if(typeof guardarConf==='function')guardarConf();pintarDinero();toast('Listo: lo de antes del '+cortaF(e.target.value)+' ya no aparece por cobrar')}});
 $('#vDinero').addEventListener('click',e=>{const b=e.target.closest('button');
   if(b){if(b.dataset.per){periodo=b.dataset.per;pintarDinero();return}
     if(b.dataset.mf){movFil=b.dataset.mf;pintarDinero();return}
@@ -1044,7 +1081,7 @@ $('#vDinero').addEventListener('click',e=>{const b=e.target.closest('button');
     if(b.dataset.giniok!=null){saldoIni={Cuenta:pesos($('#iniC').value),Efectivo:pesos($('#iniE').value),fecha:$('#iniF').value||isoHoy()};LS.set('saldoIni',saldoIni);verIni=false;pintarDinero();toast('Saldos guardados');return}
     if(b.dataset.vercomp){verComprobantes(b.dataset.vercomp);return}
     if(b.dataset.editgasto){abrirGasto('',null,b.dataset.editgasto);return}
-    if(b.dataset.autog){toast(/Nómina/.test(b.dataset.autog)?'Este se corrige en Equipo → Nómina, con “Deshacer” en esa persona':'Este se corrige en Equipo → Préstamos');return}
+    if(b.dataset.autog){toast(/Comisión/.test(b.dataset.autog)?'Este se corrige dentro de la cotización, junto al planner, con “Deshacer”':/Nómina/.test(b.dataset.autog)?'Este se corrige en Equipo → Nómina, con “Deshacer” en esa persona':'Este se corrige en Equipo → Préstamos');return}
     if(b.dataset.gdel){if(!b.dataset.ok){b.dataset.ok=1;b.textContent='¿Quitar?';return}const gg=gastos.find(g=>g.id===b.dataset.gdel);(gg?.archivos||[]).forEach(a=>idbDel(a.key).catch(()=>{}));gastos=gastos.filter(g=>g.id!==b.dataset.gdel);gGas();pintarDinero();toast('Gasto quitado');return}}
   const r=e.target.closest('[data-id]');if(r)location.hash='c-'+r.dataset.id});
 
@@ -1217,7 +1254,7 @@ function aplicarFiltros(l){
   const n=v=>+String(v).replace(/[^0-9.]/g,'')||0;
   if(FL.desde)l=l.filter(q=>(fechaEv(q)||'')>=FL.desde);if(FL.hasta)l=l.filter(q=>{const f=fechaEv(q);return f&&f<=FL.hasta});
   if(FL.min)l=l.filter(q=>calc(q).total>=n(FL.min));if(FL.max)l=l.filter(q=>calc(q).total<=n(FL.max));
-  if(FL.pago)l=l.filter(q=>{const c=cobro(q);return FL.pago==='debe'?q.estado==='Aceptada'&&c.falta>1:FL.pago==='sin'?q.estado==='Aceptada'&&c.ab===0:c.pagada});
+  if(FL.pago)l=l.filter(q=>{const c=cobro(q);return FL.pago==='debe'?q.estado==='Aceptada'&&cuentaCobro(q)&&c.falta>1:FL.pago==='sin'?q.estado==='Aceptada'&&cuentaCobro(q)&&c.ab===0:c.pagada});
   const t=q=>calc(q).total,fo=q=>parseFloat(q.folio)||0,fe=q=>fechaEv(q)||'';
   const S={rec:(a,b)=>(b.actualizado||0)-(a.actualizado||0),evp:(a,b)=>{const h=isoHoy(),x=fe(a),y=fe(b),ka=x>=h?0:x?1:2,kb=y>=h?0:y?1:2;return ka-kb||(ka===0?x.localeCompare(y):y.localeCompare(x))},eva:(a,b)=>fe(b).localeCompare(fe(a)),tmay:(a,b)=>t(b)-t(a),tmen:(a,b)=>t(a)-t(b),fmay:(a,b)=>fo(b)-fo(a)||String(b.folio).localeCompare(String(a.folio)),fmen:(a,b)=>fo(a)-fo(b)||String(a.folio).localeCompare(String(b.folio)),cli:(a,b)=>norm(a.nombre).localeCompare(norm(b.nombre))};
   return l.sort(S[FL.orden]||S.rec);
