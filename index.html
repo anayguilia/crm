@@ -253,6 +253,7 @@ table.meses{width:100%;border-collapse:collapse;font-size:14px}table.meses th{fo
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px" id="anios"></div>
     <div id="resumen" style="margin-top:12px"></div>
+    <label class="dropg" id="dropQ" style="margin-top:12px"><input type="file" accept="application/pdf" multiple hidden id="fileQ"><b>Suelta aquí el PDF de una cotización</b><span>o toca para elegirlo; se crea la cotización con lo que traiga el PDF y tú la revisas</span></label>
     <div class="tools">
       <input id="buscar" type="search" placeholder="Buscar por cliente, evento, lugar o folio" aria-label="Buscar">
       <span id="chips" style="display:flex;gap:6px;flex-wrap:wrap"></span>
@@ -283,6 +284,7 @@ table.meses{width:100%;border-collapse:collapse;font-size:14px}table.meses th{fo
       <div><h2>Fecha del evento</h2><input type="date" id="pFecha" aria-label="Fecha del evento"></div>
       <div><h2>Lugar</h2><div class="ch" id="pLugar"></div></div>
       <div><h2>¿Viene de un planner?</h2><input type="text" id="pPlanner" list="dlPlanners" placeholder="Nombre del planner (opcional)" aria-label="Planner"><datalist id="dlPlanners"></datalist><div id="pCom"></div></div>
+      <div id="pPdfO" class="hidden"><h2>PDF original</h2><p style="margin:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="status" id="pPdfN"></span><button class="ghost" id="btnPdfO">Ver PDF</button></p></div>
       <hr class="sep">
       <div><h2>2. Agregar una pieza</h2>
         <div class="cats" id="pMetodo"></div>
@@ -412,7 +414,7 @@ function resumenHTML(l){const u=unicas(l),tot=x=>Math.round(x.reduce((s,q)=>s+ca
 $('#chips').onclick=e=>{const b=e.target.closest('[data-e]');if(b){filtro=b.dataset.e;pintarChips();pintarLista()}};
 $('#buscar').oninput=()=>pintarLista();
 function pintarLista(){
-  const tl=vista==='taller',ini=vista==='inicio',eq=vista==='equipo',di=vista==='dinero',cl=vista==='cliente',nu=vista==='numeros',otra=tl||ini||eq||di||cl||nu;$('#vNumeros').classList.toggle('hidden',!nu);['#anios','#resumen','.tools','#tabla'].forEach(k=>$(k).classList.toggle('hidden',otra));$('#vTaller').classList.toggle('hidden',!tl);$('#vInicio').classList.toggle('hidden',!ini);$('#vEquipo').classList.toggle('hidden',!eq);$('#vDinero').classList.toggle('hidden',!di);$('#vCliente').classList.toggle('hidden',!cl);
+  const tl=vista==='taller',ini=vista==='inicio',eq=vista==='equipo',di=vista==='dinero',cl=vista==='cliente',nu=vista==='numeros',otra=tl||ini||eq||di||cl||nu;$('#vNumeros').classList.toggle('hidden',!nu);['#anios','#resumen','.tools','#tabla'].forEach(k=>$(k).classList.toggle('hidden',otra));$('#dropQ').classList.toggle('hidden',otra||vista==='clientes'||!canWrite);$('#vTaller').classList.toggle('hidden',!tl);$('#vInicio').classList.toggle('hidden',!ini);$('#vEquipo').classList.toggle('hidden',!eq);$('#vDinero').classList.toggle('hidden',!di);$('#vCliente').classList.toggle('hidden',!cl);
   $('#filtros').classList.toggle('hidden',vista!=='lista');$('#titulo').classList.toggle('hidden',ini||cl);$('#titulo').textContent=VISTAS[ultimaVista]||'Cotizaciones';$('#chips').classList.toggle('hidden',vista==='clientes');marcarNav();
   if(di){pintarDinero();return}
   if(nu){pintarNumeros();return}
@@ -466,6 +468,67 @@ function ruta(){if(window.YO){const h=location.hash.slice(1),v=h.startsWith('c-'
   cur=null;$('#vHoja').classList.add('hidden');$('#vLista').classList.remove('hidden');pintarLista()}
 
 /* ---------- nueva / duplicar / borrar ---------- */
+/* ===== Subir cotización desde PDF (lee el texto del PDF; si es escaneado, solo lo adjunta) ===== */
+let PDFJS=null;
+function cargarPdfJs(){if(PDFJS)return PDFJS;PDFJS=new Promise((ok,mal)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  sc.onload=()=>{pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';ok(pdfjsLib)};sc.onerror=()=>{PDFJS=null;mal(new Error('pdfjs'))};document.head.appendChild(sc)});return PDFJS}
+async function lineasPdf(buf){const L=await cargarPdfJs(),doc=await L.getDocument({data:buf}).promise,out=[];
+  for(let n=1;n<=Math.min(doc.numPages,6);n++){const pg=await doc.getPage(n),tc=await pg.getTextContent(),filas=new Map();
+    for(const it of tc.items){const t=(it.str||'');if(!t.trim())continue;const y=Math.round(it.transform[5]/3),x=it.transform[4];if(!filas.has(y))filas.set(y,[]);filas.get(y).push({x,t,w:it.width||0})}
+    [...filas.entries()].sort((a,b)=>b[0]-a[0]).forEach(([,its])=>{its.sort((a,b)=>a.x-b.x);let l='',fin=null;for(const i of its){if(fin!=null&&i.x-fin>14)l+='  ';else if(fin!=null&&i.x-fin>1.5&&!/\s$/.test(l))l+=' ';l+=i.t;fin=i.x+i.w}out.push(l.replace(/\s+$/,''))})}
+  return out}
+const RE_DIN=/\$?\s?\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\$\s?\d+(?:\.\d{1,2})?|\b\d{4,7}\.\d{2}\b/g;
+const aNum=t=>+String(t).replace(/[^\d.]/g,'')||0;
+function leerCotPdf(lin){const txt=lin.join('\n'),r={conceptos:[]};
+  const campo=re=>{for(const l of lin){const m=re.exec(l);if(m&&m[1]&&m[1].trim())return m[1].replace(/\s{2,}.*/,'').trim()}return ''};
+  r.nombre=campo(/(?:cliente|nombre|para|atenci[oó]n(?: a)?)\s*[:.]\s*(.+)/i);
+  r.lugar=campo(/(?:lugar|sal[oó]n|venue|ubicaci[oó]n)\s*[:.]\s*(.+)/i);
+  r.evento=campo(/(?:tipo de evento|evento)\s*[:.]\s*(.+)/i);
+  r.horario=campo(/(?:horario|hora)\s*[:.]\s*(.+)/i);
+  r.folio=(/folio\s*(?:no\.?|n[uú]m\.?|#)?\s*[:.]?\s*(\d{2,6})/i.exec(txt)||[])[1]||'';
+  // fecha del evento
+  const MES='enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre';
+  const lf=lin.find(l=>/fecha\s*(?:del\s*)?evento/i.test(l))||lin.find(l=>new RegExp('\\d{1,2}\\s+de\\s+('+MES+')','i').test(l))||'';
+  let m=new RegExp('(\\d{1,2})\\s+de\\s+('+MES+')(?:\\s+(?:de\\s+|del\\s+)?(\\d{4}))?','i').exec(lf);
+  if(m){const mi=MES.split('|').indexOf(m[2].toLowerCase());const mm=mi>8?mi-1:mi;r.fechaEvento=`${+m[1]} de ${MESES[mm>=0?mm:0]} ${m[3]||''}`.trim()}
+  else if((m=/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/.exec(lf))){const y=m[3].length===2?'20'+m[3]:m[3];if(+m[2]>=1&&+m[2]<=12)r.fechaEvento=`${+m[1]} de ${MESES[+m[2]-1]} ${y}`}
+  // renglones y totales
+  const NO=/sub\s*-?\s*total|\biva\b|^\s*total|\btotal\b|anticipo|saldo|descuento|resta|abono|pagado|cuenta|clabe|banco|tel[eé]fono|vigencia/i;
+  let total=0,tieneIva=false;
+  for(const l of lin){const din=l.match(RE_DIN);if(!din)continue;const vals=din.map(aNum).filter(v=>v>0);if(!vals.length)continue;
+    if(/\biva\b/i.test(l)&&!/sin iva|\+\s*iva|m[aá]s iva/i.test(l))tieneIva=true;
+    if(/\btotal\b/i.test(l)&&!/sub/i.test(l)){total=Math.max(total,vals[vals.length-1]);continue}
+    if(NO.test(l))continue;
+    let desc=l;for(const d of din)desc=desc.replace(d,' ');desc=desc.replace(/^\s*\d+\s*(?:pzas?|piezas?|x)?\s+/i,'').replace(/\s{2,}/g,' ').replace(/[\s|:$-]+$/,'').trim();
+    if(desc.replace(/[^a-záéíóúñ]/gi,'').length<3)continue;
+    let precio=vals[vals.length-1],cant=1;
+    if(vals.length>=2){const u=vals[vals.length-2],c=precio/u;if(u>0&&Math.abs(c-Math.round(c))<0.01&&Math.round(c)>1&&Math.round(c)<500){cant=Math.round(c);precio=u}}
+    else{const mc=/^\s*(\d{1,3})\s+[a-záéíóú]/i.exec(l);if(mc&&+mc[1]>1&&+mc[1]<500&&precio%+mc[1]===0){cant=+mc[1];precio=precio/cant}}
+    r.conceptos.push({desc,precio,cant})}
+  r.total=total;r.iva=tieneIva?'incluido':'mas';return r}
+async function subirCotPdfs(files){if(!canWrite){toast('No tienes permiso para crear cotizaciones');return}
+  const pdfs=[...files].filter(f=>/pdf$/i.test(f.type)||/\.pdf$/i.test(f.name));if(!pdfs.length){toast('Solo PDF por ahora');return}
+  let ultima=null,avisos=[];
+  for(const f of pdfs){toast('Leyendo '+f.name+'…');const buf=await f.arrayBuffer();let r={conceptos:[]},lin=[];
+    try{lin=await lineasPdf(buf.slice(0));r=leerCotPdf(lin)}catch(_){}
+    const fl=+conf.siguienteFolio||(Math.max(0,...quotes.map(x=>+x.folio||0))+1);
+    const usaFolio=r.folio&&!quotes.some(x=>String(x.folio)===String(r.folio));
+    if(!usaFolio){conf.siguienteFolio=fl+1;guardarConf().catch(()=>{})}
+    const conc=r.conceptos.length?r.conceptos:[{desc:'',precio:'',cant:1}];
+    if(!conc.some(c=>LOG_RE.test(c.desc||'')))conc.push({desc:'Flete, montaje y maniobras',precio:0,cant:1});
+    const q={id:uid(),folio:String(usaFolio?r.folio:fl),fechaTxt:hoyCorta(),fecha:isoHoy(),estado:'Enviada',nombre:r.nombre||f.name.replace(/\.pdf$/i,''),evento:r.evento||'',fechaEvento:r.fechaEvento||'',
+      horario:r.horario||'Pendiente',lugar:r.lugar||'Pendiente',conceptos:conc,iva:r.iva||'mas',anticipoPct:15,noIncluye:NOTA,desdePdf:true};
+    const key='cotpdf:'+q.id+':'+Date.now().toString(36);
+    try{const durl=await new Promise((ok,mal)=>{const fr=new FileReader();fr.onload=()=>ok(fr.result);fr.onerror=mal;fr.readAsDataURL(f)});await idbPut(key,durl);q.pdfOriginal={key,nombre:f.name}}catch(_){avisos.push('No se pudo guardar el PDF original de '+f.name)}
+    if(r.total){const t=calc(q).total;if(Math.abs(t-r.total)>1)avisos.push(`${q.nombre}: el PDF dice total ${mxn(r.total)} y los renglones suman ${mxn(t)}. Revísala.`)}
+    if(!lin.length||!r.conceptos.length)avisos.push(`${f.name}: no traía texto que se pudiera leer (puede ser escaneado). Se creó la cotización con el PDF adjunto para que la llenes.`);
+    quotes.push(q);await guardarQ(q);ultima=q}
+  if(pdfs.length===1&&ultima)location.hash='c-'+ultima.id;else refrescar();
+  setTimeout(()=>toast(avisos.length?avisos[0]:(pdfs.length>1?pdfs.length+' cotizaciones creadas desde PDF. Revísalas.':'Listo: revisa que todo esté bien y guarda.')),400)}
+async function verPdfOriginal(q){if(!q.pdfOriginal)return;const v=await idbGet(q.pdfOriginal.key);if(!v){toast('No encontré el PDF');return}
+  const b=typeof v==='string'?await (await fetch(v)).blob():new Blob([v],{type:'application/pdf'});window.open(URL.createObjectURL(b),'_blank')}
+{const dz=$('#dropQ');['dragover','dragenter'].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.add('sobre')}));['dragleave','drop'].forEach(ev=>dz.addEventListener(ev,()=>dz.classList.remove('sobre')));
+  dz.addEventListener('drop',e=>{e.preventDefault();subirCotPdfs(e.dataTransfer.files)});$('#fileQ').onchange=e=>{subirCotPdfs(e.target.files);e.target.value=''}}
 async function crear(base){
   if(!canWrite){toast('No tienes permiso para editar');return}
   const q=base?JSON.parse(JSON.stringify(base)):{nombre:'',evento:'',fechaEvento:'',horario:'Pendiente',lugar:'Pendiente',conceptos:[{desc:'Flete, montaje y maniobras',precio:0,cant:1,auto:true}],iva:'mas',anticipoPct:15,noIncluye:NOTA};
@@ -613,7 +676,7 @@ function armar(){
 }
 function pintarPanel(){
   $('#pNombre').value=cur.nombre||'';$('#pPlanner').value=cur.planner||'';
-  $('#dlPlanners').innerHTML=[...new Set([...Object.keys(conf.planners||{}),...quotes.map(q=>q.planner).filter(Boolean)])].map(n=>`<option value="${esc(n)}">`).join('');pintarCom();
+  $('#dlPlanners').innerHTML=[...new Set([...Object.keys(conf.planners||{}),...quotes.map(q=>q.planner).filter(Boolean)])].map(n=>`<option value="${esc(n)}">`).join('');pintarCom();$('#pPdfO').classList.toggle('hidden',!cur||!cur.pdfOriginal);if(cur&&cur.pdfOriginal)$('#pPdfN').textContent=cur.pdfOriginal.nombre;
   $('#pEvento').innerHTML=EVENTOS.map(e=>`<button data-v="${esc(e)}" aria-pressed="${cur.evento===e}">${esc(e)}</button>`).join('');
   $('#pLugar').innerHTML=lugares().map(l=>`<button data-v="${esc(l)}" aria-pressed="${cur.lugar===l}">${esc(l)}</button>`).join('')+`<button data-otro>Otro…</button>`;
   const m=/^(\d{1,2}) de (\w+),? (\d{4})$/.exec(cur.fechaEvento||'');const mi=m?MESES.indexOf(m[2]):-1;
@@ -668,6 +731,7 @@ $('#pNombre').oninput=e=>setCampo('nombre',e.target.value);
 $('#pEvento').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;setCampo('evento',b.dataset.v);pintarPanel()};
 $('#pLugar').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.otro!=null){const i=$('#hoja [data-k=lugar]');i.focus();i.select();return}setCampo('lugar',b.dataset.v);pintarPanel()};
 $('#pFecha').onchange=e=>{const v=e.target.value;if(!v)return;const [y,m,d]=v.split('-');setCampo('fechaEvento',`${+d} de ${MESES[+m-1]} ${y}`)};
+$('#btnPdfO').onclick=()=>cur&&verPdfOriginal(cur);
 $('#pPlanner').oninput=e=>{cur.planner=e.target.value;const d=(conf.planners||{})[cur.planner.trim()];if(cur.comPct==null&&typeof d==='number'&&d>0&&d<=100)cur.comPct=d;pintarCom();guardar()};
 /* comisión del planner: % del total antes de IVA, o un monto fijo; al pagarla se vuelve un gasto */
 const comBase=q=>{const t=calc(q);return t.total-t.iva};
@@ -1647,7 +1711,7 @@ async function subirKV(k){const {error}=await SB.from('datos').upsert({clave:k,v
   if(error){setStatus('No se pudo guardar');toast('No se guardó: revisa tu conexión')}else setStatus('Guardado')}
 // archivos en Supabase Storage (fotos de renglón, renders, comprobantes)
 const ARCH=new Map();
-const rutaArch=k=>/^(foto|gasto):/.test(k)?k.replace(/:/g,'/'):'render/'+k;
+const rutaArch=k=>/^(foto|gasto|cotpdf):/.test(k)?k.replace(/:/g,'/'):'render/'+k;
 function aBlob(v){if(typeof v==='string'&&v.startsWith('data:')){const [h,b]=v.split(',');const mime=/data:([^;]+)/.exec(h)[1];const bin=atob(b),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new Blob([a],{type:mime})}return new Blob([v],{type:'application/pdf'})}
 const aDataURL=b=>new Promise((ok,mal)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=mal;r.readAsDataURL(b)});
 idbPut=async(k,v)=>{const b=aBlob(v);const {error}=await SB.storage.from('archivos').upload(rutaArch(k),b,{upsert:true,contentType:b.type});if(error)throw error;ARCH.set(k,v)};
