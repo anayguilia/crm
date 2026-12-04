@@ -226,6 +226,7 @@ h2.sec{font-size:16px;margin:22px 0 8px}
 h1{font-size:22px}.logo{height:36px}.stack thead{display:none}table{border-radius:10px}.stack tr{display:grid;padding:8px 0;border-bottom:1px solid #e3e3e3}.stack td{border:0;padding:2px 12px}.del{opacity:1}}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
 .pcom{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}.pcom label{display:flex;align-items:center;gap:3px;font-size:14px}.pcom input{padding:6px 8px}
+table.meses{width:100%;border-collapse:collapse;font-size:14px}table.meses th{font-size:12px;text-align:left;}table.meses th.num{text-align:right}table.meses th{color:var(--mute);font-weight:600;padding:6px 8px;border-bottom:2px solid var(--ink)}table.meses td{padding:7px 8px;border-bottom:1px solid #eee;vertical-align:top}table.meses small{color:var(--mute);font-size:11px}table.meses tfoot td{border-top:2px solid var(--ink);border-bottom:0}table.meses tr.hoy td{background:#fff7e0}table.meses .barcol{width:22%;min-width:120px}.bar{height:7px;border-radius:4px;margin:3px 0}.bar.v{background:var(--ink)}.bar.c{background:#1f7a4d}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 3px 0 6px}.dot.v{background:var(--ink)}.dot.c{background:#1f7a4d}
 .login{position:fixed;inset:0;background:#f6f6f4;z-index:80;display:flex;align-items:center;justify-content:center;padding:16px}
 .lbox{background:#fff;border:2px solid var(--ink);border-radius:20px;padding:26px;width:min(400px,100%);display:grid;gap:12px}.lbox input{width:100%}
 .lerr{margin:0;color:var(--warn);font-weight:600;font-size:14px}
@@ -738,6 +739,29 @@ let ultimaVista='inicio';
 function irA(v){location.hash=v}
 $('#nav').onclick=e=>{const b=e.target.closest('[data-nav]');if(b)irA(b.dataset.nav)};
 function marcarNav(){$('#nav').querySelectorAll('[data-nav]').forEach(b=>b.setAttribute('aria-current',b.dataset.nav===(String(ultimaVista).startsWith('cli-')?'clientes':ultimaVista)?'page':'false'));const c=$('#nav [aria-current=page]'),n=$('#nav');if(c&&n.scrollWidth>n.clientWidth)n.scrollLeft=c.offsetLeft-n.clientWidth/2+c.offsetWidth/2}
+let NUM_Y=null;
+function tablaMeses(U){
+  const ya=String(new Date().getFullYear()),G=typeof gastos!=='undefined'?gastos:[];
+  const ys=[...new Set([ya,...U.map(anioDe).filter(Boolean),...U.map(q=>(fechaEv(q)||'').slice(0,4)).filter(Boolean)])].filter(x=>x>='2020'&&x<=String(+ya+1)).sort().reverse();
+  const y=NUM_Y&&ys.includes(NUM_Y)?NUM_Y:ya,T=q=>calc(q).total;
+  const M=MESES.map((n,i)=>({n,k:y+'-'+String(i+1).padStart(2,'0'),cot:0,nc:0,ven:0,nv:0,cob:0,gas:0}));
+  const mk=f=>f&&f.slice(0,4)===y?M[+f.slice(5,7)-1]:null;
+  for(const q of U){const a=mk(fechaDe(q));if(a){a.cot+=T(q);a.nc++}
+    if(q.estado==='Aceptada'){const b=mk(fechaEv(q)||fechaDe(q));if(b){b.ven+=T(q);b.nv++}}
+    for(const p of pagosDe(q)){const c=mk(p.fecha);if(c)c.cob+=+p.monto||0}}
+  for(const g of G){const c=mk(g.fecha);if(c)c.gas+=+g.monto||0}
+  const tot=M.reduce((t,m)=>({cot:t.cot+m.cot,nc:t.nc+m.nc,ven:t.ven+m.ven,nv:t.nv+m.nv,cob:t.cob+m.cob,gas:t.gas+m.gas}),{cot:0,nc:0,ven:0,nv:0,cob:0,gas:0});
+  const mx=Math.max(1,...M.map(m=>Math.max(m.ven,m.cob))),R=v=>v?esc(mxn(Math.round(v))):'<span style="color:var(--mute)">—</span>';
+  const mesHoy=isoHoy().slice(0,7);
+  return `<section class="ini-card wide"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0">Mes por mes</h2>
+    <div class="chips">${ys.map(x=>`<button class="chip" data-numy="${esc(x)}" aria-pressed="${x===y}">${esc(x)}</button>`).join('')}</div></div>
+    <p class="status" style="margin:6px 0 10px">Vendido = cotizaciones cerradas con su evento en ese mes. Cobrado y gastos = lo que entró y salió de dinero ese mes.</p>
+    <div style="overflow-x:auto"><table class="meses"><thead><tr><th>Mes</th><th class="num">Cotizado</th><th class="num">Vendido</th><th></th><th class="num">Cobrado</th><th class="num">Gastos</th><th class="num">Te quedó</th></tr></thead><tbody>
+    ${M.map(m=>`<tr${m.k===mesHoy?' class="hoy"':''}><td><b>${m.n}</b></td><td class="num">${R(m.cot)}<br><small>${m.nc?m.nc+' cotiz.':''}</small></td><td class="num"><b>${R(m.ven)}</b><br><small>${m.nv?m.nv+' evento'+(m.nv>1?'s':''):''}</small></td>
+      <td class="barcol"><div class="bar v" style="width:${Math.round(m.ven/mx*100)}%"></div><div class="bar c" style="width:${Math.round(m.cob/mx*100)}%"></div></td>
+      <td class="num">${R(m.cob)}</td><td class="num">${m.gas?'−'+R(m.gas):R(0)}</td><td class="num"><b style="color:${m.cob-m.gas<0?'var(--warn)':'#1f7a4d'}">${m.cob||m.gas?esc(mxn(Math.round(m.cob-m.gas))):''}</b></td></tr>`).join('')}
+    </tbody><tfoot><tr><td><b>Total ${esc(y)}</b></td><td class="num"><b>${R(tot.cot)}</b><br><small>${tot.nc} cotiz.</small></td><td class="num"><b>${R(tot.ven)}</b><br><small>${tot.nv} evento${tot.nv===1?'':'s'}</small></td><td class="barcol"><small><span class="dot v"></span>vendido <span class="dot c"></span>cobrado</small></td><td class="num"><b>${R(tot.cob)}</b></td><td class="num"><b>${tot.gas?'−'+R(tot.gas):R(0)}</b></td><td class="num"><b>${esc(mxn(Math.round(tot.cob-tot.gas)))}</b></td></tr></tfoot></table></div>
+    ${tot.cot?`<p class="status" style="margin:8px 0 0">De lo cotizado en ${esc(y)} se ha cerrado el <b>${Math.round(tot.ven/tot.cot*100)}%</b>.</p>`:''}</section>`}
 function pintarNumeros(){
   const y=String(new Date().getFullYear()),hoy=isoHoy(),T=q=>calc(q).total,suma=l=>Math.round(l.reduce((s,q)=>s+T(q),0));
   const U=unicas(quotes),UA=U.filter(q=>anioDe(q)===y);
@@ -775,6 +799,7 @@ function pintarNumeros(){
   $('#vNumeros').innerHTML=`
    <p class="status" style="margin:6px 0 18px">En ${esc(y)}: ${esc(mxn(suma(UA)))} cotizados en ${UA.length} cotizaciones · ${esc(mxn(suma(cer)))} cerrados (${cer.length}). ${cer.length<5?'Marca con ✓ las que sí se hicieron y estos números se vuelven reales.':''}</p>
    <div class="ini">
+     ${tablaMeses(U)}
      <section class="ini-card wide"><h2>Dinero en juego en los próximos 60 días</h2>
        ${juego.length?big(esc(mxn(suma(juego))),' en las '+juego.length+' cotizaciones más grandes que siguen sin respuesta y cuyo evento ya viene. Estas son las llamadas que más valen hoy.')+juego.map(q=>{const f=fechaEv(q);return `<div class="ini-row" data-abrir="${esc(q.id)}"><div><b>${esc(q.nombre||'Sin nombre')}</b> · ${esc(q.lugar||'Lugar pendiente')}<br><small>${esc(largaF(f))} · faltan ${dias(hoy,f)} días</small></div><span style="display:flex;gap:8px;align-items:center"><b class="num">${esc(mxn(T(q)))}</b><button class="cerro" data-cerro="${esc(q.id)}" aria-pressed="false" aria-label="Marcar como cerrada" title="Cerró">✓</button><button class="cerro tacha" data-perdio="${esc(q.id)}" aria-label="No se dio" title="No se dio">✕</button><button class="cerro pagob" data-pago="${esc(q.id)}" aria-label="Registrar pago" title="Registrar pago">$</button></span></div>`}).join(''):'<p class="status">No hay cotizaciones abiertas con evento en los próximos 60 días.</p>'}</section>
      <section class="ini-card"><h2>Cuánto bajas al negociar</h2>
@@ -884,7 +909,7 @@ const iniClick=async e=>{
     q.estado=pd?'Perdida':'Aceptada';if(!pd&&!q.cerradaEl)q.cerradaEl=isoHoy();try{await guardarQ(q)}catch(_){}pintarLista();if(!pd&&!pagosDe(q).length){abrirPago(q.id,'cerrar');return}toast(`${q.nombre}: ${pd?'no se dio':'cerrada'}`);return}
   const c=e.target.closest('[data-cli],[data-buscar]');if(c){$('#buscar').value=c.dataset.cli||c.dataset.buscar;irA('cotizaciones');return}
   const r=e.target.closest('[data-abrir]');if(r)location.hash='c-'+r.dataset.abrir};
-$('#vInicio').addEventListener('click',iniClick);$('#vNumeros').addEventListener('click',iniClick);
+$('#vInicio').addEventListener('click',iniClick);$('#vNumeros').addEventListener('click',e=>{const y=e.target.closest('[data-numy]');if(y){NUM_Y=y.dataset.numy;pintarNumeros();return}iniClick(e)});
 
 /* ---------- equipo ---------- */
 let equipo=[];
